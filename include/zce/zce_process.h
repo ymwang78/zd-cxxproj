@@ -168,8 +168,11 @@ class ZCE_API SubProcessHost : public ::zce::zvm::Machine {
         //    leaves the instance and its row alone, so the next housekeeping tick (about a
         //    second apart) or the next RPC can get further - the recoverable answer, for a
         //    condition that passes. Above zero says the persisted record must not exist: the
-        //    row is deleted and the host lets go of the instance, its files untouched. From
-        //    the replacement query, above zero only refuses the replacement.
+        //    row is deleted and the host lets go of the instance. The content it holds stays;
+        //    what goes with the row is the staged file of an upload that never finished, and
+        //    only that (C-5). It goes because the sweep that would otherwise reclaim it walks
+        //    the rows, so it would never reach this directory again. From the replacement
+        //    query, above zero only refuses the replacement.
         //  - Not asked about an externally registered process (autoadd >= 2), which the host
         //    monitors rather than starts, or about an instance that is already running.
         //  - Called on the reactor thread by the funnel and on the host's queue by the
