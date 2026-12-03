@@ -167,23 +167,33 @@ class ZCE_API SubProcessHost : public ::zce::zvm::Machine {
         //  - Three answers from the funnel. 0 lets the start go on. Below zero refuses this
         //    one start, and the answer itself leaves the instance and its row alone - the
         //    recoverable answer, for a condition that passes. Whether the start is asked about
-        //    again depends on who asked for it. Only a start the host makes itself - recovering
-        //    its instances in start(), a delayed start, a restart after a worker exits, and the
-        //    start restartVM or a force_replace upload leaves to the housekeeping tick - is
-        //    asked again at the next tick (about a second apart) and goes on once the answer is
-        //    0. A start an RPC asked for is not: the RPC answers the refusal and leaves the host
-        //    as it found it.
-        //    startVM undoes everything it changed and leaves the instance as the client had it;
-        //    uploadVM and newVM undo the instance they have just made - what they created, and
-        //    only that; a Python test run is run-once. Above zero says the persisted record must
-        //    not exist: the row is deleted and the host lets go of the instance. The content it
-        //    holds stays. What goes with the row is only the host's own bookkeeping of it: the
-        //    staged file of an upload that never finished (C-5) and its content versions
-        //    (C-4), because the reclamations that would otherwise reach them walk the rows. (An
-        //    instance an RPC has just made is undone by that RPC instead, as above.) A record
-        //    whose name another instance has taken since its start was asked for - the host lets
-        //    go of its state lock between the two - takes nothing keyed by the name with it: the
-        //    row and the files under that name are the other instance's, and they stay.
+        //    again depends on who asked for it. A start the host makes itself - recovering its
+        //    instances in start(), a delayed start, a restart after a worker exits, the start
+        //    restartVM or a force_replace upload leaves to the housekeeping tick, and a direct
+        //    call to the public SubProcessHost::invoke() - is asked again at the next tick
+        //    (about a second apart) and goes on once the answer is 0. A start an RPC asked for
+        //    is not put in that retry: the RPC answers with the refusal. What else it takes
+        //    back is its own, and only this much:
+        //      - startVM puts back the restart entries and the stopped (run-once) state it
+        //        changed, the row included, while the name is still that instance's.
+        //      - uploadVM and newVM undo the instance they have just made, taking only what
+        //        they created: its entry and row, the content file when the upload created
+        //        it, the content version the upload wrote, and the instance directory when the
+        //        upload created it and it is empty again. A content file of that name that was
+        //        there before stays as the upload wrote it over: its old bytes are gone.
+        //      - A Python test run (testPyEntry) is run-once, and is marked so before the hook
+        //        is asked: run-once persisted in the row, its restart and delayed-start entries
+        //        cleared, its restart backoff reset. A refusal leaves all of that as it is,
+        //        which is also the state a finished test leaves.
+        //    Above zero says the persisted record must not exist: the row is deleted and the
+        //    host lets go of the instance. The content it holds stays. What goes with the row is
+        //    only the host's own bookkeeping of it: the staged file of an upload that never
+        //    finished (C-5) and its content versions (C-4), because the reclamations that would
+        //    otherwise reach them walk the rows. An instance an RPC has just made is undone by
+        //    that RPC as well, as above. A record whose name another instance has taken since
+        //    its start was asked for - the host lets go of its state lock between the two -
+        //    takes nothing keyed by the name with it: the row and the files under that name
+        //    are the other instance's, and they stay.
         //  - The replacement query has two answers: 0 lets the replacement go on, and any
         //    other refuses that one replacement and changes nothing - the instance keeps its
         //    content, its worker and its row, and the upload has to be made again.
@@ -196,8 +206,11 @@ class ZCE_API SubProcessHost : public ::zce::zvm::Machine {
         //    asked about an instance whose row names a content version the host could not put
         //    in place, or whose versions it could not read (C-4): every start of it is refused
         //    with ZCE_ERROR_WRITE before the hook is asked, since no answer could make a worker
-        //    on that file safe, until a publish has finished - a later force_replace upload's,
-        //    or the next host's start(). The replacement query is asked about it as usual.
+        //    on that file safe. That lasts until a later force_replace upload has finished its
+        //    publish, or until the next host's start() finds the row's versions in place,
+        //    publishing first if they are not: a block a failed read put on an instance whose
+        //    versions were in place all along is lifted that way with nothing published. The
+        //    replacement query is asked about it as usual.
         //  - Asked with the host's state lock held, at both places and whatever the thread.
         //    That is what a hook can rely on: the two are serialized, so a hook is never asked
         //    by two threads at once, and the ProcessInfo it is handed cannot be read or written
