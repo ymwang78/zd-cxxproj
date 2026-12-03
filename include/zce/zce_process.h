@@ -164,26 +164,37 @@ class ZCE_API SubProcessHost : public ::zce::zvm::Machine {
         //    so every launch path goes through it. uploadVM(force_replace) asks once more
         //    before it stops the running worker, about the instance as it would be after the
         //    replacement, on a Process the host does not keep.
-        //  - Three answers. 0 lets the start go on. Below zero refuses this one start and
-        //    leaves the instance and its row alone, so the next housekeeping tick (about a
-        //    second apart) or the next RPC can get further - the recoverable answer, for a
-        //    condition that passes. Above zero says the persisted record must not exist: the
-        //    row is deleted and the host lets go of the instance. The content it holds stays;
-        //    what goes with the row is the staged file of an upload that never finished, and
-        //    only that (C-5). It goes because the sweep that would otherwise reclaim it walks
-        //    the rows, so it would never reach this directory again. From the replacement
-        //    query, above zero only refuses the replacement.
+        //  - Three answers from the funnel. 0 lets the start go on. Below zero refuses this
+        //    one start and leaves the instance and its row alone - the recoverable answer, for
+        //    a condition that passes. An instance without ZVM_STATUS_RUNONCE in its vmstatus is
+        //    asked again at the next housekeeping tick (about a second apart) and starts once
+        //    the answer is 0. A run-once start - a Python test run is one - is not retried: the
+        //    refusal goes back to the RPC that asked for the start. Above zero says the
+        //    persisted record must not exist: the row is deleted and the host lets go of the
+        //    instance. The content it holds stays; what goes with the row is the staged file of
+        //    an upload that never finished, and only that (C-5). It goes because the sweep that
+        //    would otherwise reclaim it walks the rows, so it would never reach this directory
+        //    again.
+        //  - The replacement query has two answers: 0 lets the replacement go on, and any
+        //    other refuses that one replacement and changes nothing - the instance keeps its
+        //    content, its worker and its row, and the upload has to be made again.
         //  - Not asked about an externally registered process (autoadd >= 2), which the host
-        //    monitors rather than starts, or about an instance that is already running.
-        //  - Called on the reactor thread by the funnel and on the host's queue by the
-        //    replacement query, in both cases with the host's state lock held. So the two are
-        //    serialized: a hook is never asked by two threads at once, and the ProcessInfo it
-        //    is handed cannot be read or written by another thread while it has it. The hook
-        //    may call back into the host on the thread that asked it, because that lock is
-        //    recursive; it must not wait for another thread to work on this host, which
-        //    deadlocks; and it must not block for long, because that lock is the one every
-        //    RPC and every housekeeping tick needs. A hook with an expensive question - a
-        //    licence server among them - caches its own answer.
+        //    monitors rather than starts, or about an instance whose Process::isRunning() is
+        //    true, which means its worker's IPC is connected to this host. A worker whose pid
+        //    is alive but that has not connected to this host yet - the one a restarted host
+        //    is about to adopt - is asked about like any other: asking before the branch
+        //    between adopting and spawning is what C-2 is for.
+        //  - Asked with the host's state lock held, at both places and whatever the thread.
+        //    That is what a hook can rely on: the two are serialized, so a hook is never asked
+        //    by two threads at once, and the ProcessInfo it is handed cannot be read or written
+        //    by another thread while it has it. The thread itself is not: the funnel asks on
+        //    the reactor thread while the reactor runs and on the thread that asked for the
+        //    start when it does not, and the replacement query asks on the host's queue. The
+        //    hook may call back into the host on the thread that asked it, because that lock
+        //    is recursive; it must not wait for another thread to work on this host, which
+        //    deadlocks; and it must not block for long, because that lock is the one every RPC
+        //    and every housekeeping tick needs. A hook with an expensive question - a licence
+        //    server among them - caches its own answer.
         ProcessPreCheckCallback precheck_cb = nullptr;
         ConnectCallback connect_cb = nullptr;
         DisconnectCallback disconnect_cb = nullptr;
