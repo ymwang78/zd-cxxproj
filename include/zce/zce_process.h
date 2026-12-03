@@ -165,13 +165,14 @@ class ZCE_API SubProcessHost : public ::zce::zvm::Machine {
         //    before it stops the running worker, about the instance as it would be after the
         //    replacement, on a Process the host does not keep.
         //  - Three answers from the funnel. 0 lets the start go on. Below zero refuses this
-        //    one start and leaves the instance and its row alone - the recoverable answer, for
-        //    a condition that passes. Whether the start is asked about again depends on who
-        //    asked for it. Only a start the host makes itself - recovering its instances in
-        //    start(), a delayed start, a restart after a worker exits, and the start restartVM
-        //    or a force_replace upload leaves to the housekeeping tick - is asked again at the
-        //    next tick (about a second apart) and goes on once the answer is 0. A start an RPC
-        //    asked for is not: the RPC answers the refusal and leaves the host as it found it.
+        //    one start, and the answer itself leaves the instance and its row alone - the
+        //    recoverable answer, for a condition that passes. Whether the start is asked about
+        //    again depends on who asked for it. Only a start the host makes itself - recovering
+        //    its instances in start(), a delayed start, a restart after a worker exits, and the
+        //    start restartVM or a force_replace upload leaves to the housekeeping tick - is
+        //    asked again at the next tick (about a second apart) and goes on once the answer is
+        //    0. A start an RPC asked for is not: the RPC answers the refusal and leaves the host
+        //    as it found it.
         //    startVM undoes everything it changed and leaves the instance as the client had it;
         //    uploadVM and newVM undo the instance they have just made - what they created, and
         //    only that; a Python test run is run-once. Above zero says the persisted record must
@@ -179,7 +180,10 @@ class ZCE_API SubProcessHost : public ::zce::zvm::Machine {
         //    holds stays. What goes with the row is only the host's own bookkeeping of it: the
         //    staged file of an upload that never finished (C-5) and its content versions
         //    (C-4), because the reclamations that would otherwise reach them walk the rows. (An
-        //    instance an RPC has just made is undone by that RPC instead, as above.)
+        //    instance an RPC has just made is undone by that RPC instead, as above.) A record
+        //    whose name another instance has taken since its start was asked for - the host lets
+        //    go of its state lock between the two - takes nothing keyed by the name with it: the
+        //    row and the files under that name are the other instance's, and they stay.
         //  - The replacement query has two answers: 0 lets the replacement go on, and any
         //    other refuses that one replacement and changes nothing - the instance keeps its
         //    content, its worker and its row, and the upload has to be made again.
@@ -188,7 +192,12 @@ class ZCE_API SubProcessHost : public ::zce::zvm::Machine {
         //    true, which means its worker's IPC is connected to this host. A worker whose pid
         //    is alive but that has not connected to this host yet - the one a restarted host
         //    is about to adopt - is asked about like any other: asking before the branch
-        //    between adopting and spawning is what C-2 is for.
+        //    between adopting and spawning is what C-2 is for. Nor is the funnel's question
+        //    asked about an instance whose row names a content version the host could not put
+        //    in place, or whose versions it could not read (C-4): every start of it is refused
+        //    with ZCE_ERROR_WRITE before the hook is asked, since no answer could make a worker
+        //    on that file safe, until a publish has finished - a later force_replace upload's,
+        //    or the next host's start(). The replacement query is asked about it as usual.
         //  - Asked with the host's state lock held, at both places and whatever the thread.
         //    That is what a hook can rely on: the two are serialized, so a hook is never asked
         //    by two threads at once, and the ProcessInfo it is handed cannot be read or written
