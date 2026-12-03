@@ -166,10 +166,16 @@ class ZCE_API SubProcessHost : public ::zce::zvm::Machine {
         //    replacement, on a Process the host does not keep.
         //  - Three answers from the funnel. 0 lets the start go on. Below zero refuses this
         //    one start and leaves the instance and its row alone - the recoverable answer, for
-        //    a condition that passes. An instance without ZVM_STATUS_RUNONCE in its vmstatus is
-        //    asked again at the next housekeeping tick (about a second apart) and starts once
-        //    the answer is 0. A run-once start - a Python test run is one - is not retried: the
-        //    refusal goes back to the RPC that asked for the start. Above zero says the
+        //    a condition that passes. Whether the start is asked about again depends on who
+        //    asked for it. A start the host makes itself - recovering its instances in start(),
+        //    a delayed start, a restart after a worker exits, and the start restartVM or a
+        //    force_replace upload leaves to the housekeeping tick - is asked again at the next
+        //    tick (about a second apart) and goes on once the answer is 0. So is the first
+        //    start of an instance uploadVM or newVM has just made: the instance stays
+        //    registered, with its row, while the RPC answers the refusal. startVM is not
+        //    retried, because it undoes everything it changed and leaves the instance as the
+        //    client had it; nor is a Python test run, which is run-once. For those two the
+        //    refusal is the RPC's answer and nothing follows it. Above zero says the
         //    persisted record must not exist: the row is deleted and the host lets go of the
         //    instance. The content it holds stays; what goes with the row is the staged file of
         //    an upload that never finished, and only that (C-5). It goes because the sweep that
