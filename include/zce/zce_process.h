@@ -99,12 +99,16 @@ class ZCE_API Process : public zce::zdp::zdp_stream {
      * @brief The ProcessInfo itself, without synchronization.
      *
      * Meant for setting up a Process the host does not have yet: between
-     * SubProcessHost::createSubProcess() (SubProcessHost::HostContext::precheck_cb
-     * included) and SubProcessHost::invoke(). Once the host has the Process, its
-     * reactor thread and its task queue change these fields (pid, vmstatus and the
-     * start and end times among them) under the host's state lock, which a caller
-     * cannot take, so reading or writing through this reference races them. Read
-     * with infoSnapshot() instead.
+     * SubProcessHost::createSubProcess() and SubProcessHost::invoke(). Once the
+     * host has the Process, its reactor thread and its task queue change these
+     * fields (pid, vmstatus and the start and end times among them) under the
+     * host's state lock, which a caller cannot take, so reading or writing through
+     * this reference races them. Read with infoSnapshot() instead.
+     *
+     * SubProcessHost::HostContext::precheck_cb is the exception, and the one place
+     * a hook is meant to use this: the host holds its state lock across that call,
+     * so the hook reads and adjusts the instance's own fields through this
+     * reference. It must not keep the reference after it returns.
      */
     const ProcessInfo& processInfo() const;
 
@@ -151,6 +155,32 @@ class ZCE_API SubProcessHost : public ::zce::zvm::Machine {
         std::string metadb_path = "subvm.db";
         std::string table_name = "subvm0";
         bool debug_mode = false;
+        // Asked before a managed worker is started, and before uploadVM() replaces an
+        // instance's content. libzce's MANAGED_WORKER_LAUNCH.md (T-IN-1, T-IN-2, C-2) is the
+        // contract; what matters at this declaration:
+        //  - Two places ask, and only two. The start funnel (zce::Process::startProcess(), the
+        //    one caller of the chain that owns the file's only uv_spawn()) asks before it
+        //    decides between adopting a worker that is already running and spawning a new one,
+        //    so every launch path goes through it. uploadVM(force_replace) asks once more
+        //    before it stops the running worker, about the instance as it would be after the
+        //    replacement, on a Process the host does not keep.
+        //  - Three answers. 0 lets the start go on. Below zero refuses this one start and
+        //    leaves the instance and its row alone, so the next housekeeping tick (about a
+        //    second apart) or the next RPC can get further - the recoverable answer, for a
+        //    condition that passes. Above zero says the persisted record must not exist: the
+        //    row is deleted and the host lets go of the instance, its files untouched. From
+        //    the replacement query, above zero only refuses the replacement.
+        //  - Not asked about an externally registered process (autoadd >= 2), which the host
+        //    monitors rather than starts, or about an instance that is already running.
+        //  - Called on the reactor thread by the funnel and on the host's queue by the
+        //    replacement query, in both cases with the host's state lock held. So the two are
+        //    serialized: a hook is never asked by two threads at once, and the ProcessInfo it
+        //    is handed cannot be read or written by another thread while it has it. The hook
+        //    may call back into the host on the thread that asked it, because that lock is
+        //    recursive; it must not wait for another thread to work on this host, which
+        //    deadlocks; and it must not block for long, because that lock is the one every
+        //    RPC and every housekeeping tick needs. A hook with an expensive question - a
+        //    licence server among them - caches its own answer.
         ProcessPreCheckCallback precheck_cb = nullptr;
         ConnectCallback connect_cb = nullptr;
         DisconnectCallback disconnect_cb = nullptr;
