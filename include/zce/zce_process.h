@@ -167,20 +167,19 @@ class ZCE_API SubProcessHost : public ::zce::zvm::Machine {
         //  - Three answers from the funnel. 0 lets the start go on. Below zero refuses this
         //    one start and leaves the instance and its row alone - the recoverable answer, for
         //    a condition that passes. Whether the start is asked about again depends on who
-        //    asked for it. A start the host makes itself - recovering its instances in start(),
-        //    a delayed start, a restart after a worker exits, and the start restartVM or a
-        //    force_replace upload leaves to the housekeeping tick - is asked again at the next
-        //    tick (about a second apart) and goes on once the answer is 0. So is the first
-        //    start of an instance uploadVM or newVM has just made: the instance stays
-        //    registered, with its row, while the RPC answers the refusal. startVM is not
-        //    retried, because it undoes everything it changed and leaves the instance as the
-        //    client had it; nor is a Python test run, which is run-once. For those two the
-        //    refusal is the RPC's answer and nothing follows it. Above zero says the
-        //    persisted record must not exist: the row is deleted and the host lets go of the
-        //    instance. The content it holds stays; what goes with the row is the staged file of
-        //    an upload that never finished, and only that (C-5). It goes because the sweep that
-        //    would otherwise reclaim it walks the rows, so it would never reach this directory
-        //    again.
+        //    asked for it. Only a start the host makes itself - recovering its instances in
+        //    start(), a delayed start, a restart after a worker exits, and the start restartVM
+        //    or a force_replace upload leaves to the housekeeping tick - is asked again at the
+        //    next tick (about a second apart) and goes on once the answer is 0. A start an RPC
+        //    asked for is not: the RPC answers the refusal and leaves the host as it found it.
+        //    startVM undoes everything it changed and leaves the instance as the client had it;
+        //    uploadVM and newVM undo the instance they have just made - what they created, and
+        //    only that; a Python test run is run-once. Above zero says the persisted record must
+        //    not exist: the row is deleted and the host lets go of the instance. The content it
+        //    holds stays. What goes with the row is only the host's own bookkeeping of it: the
+        //    staged file of an upload that never finished (C-5) and its content versions
+        //    (C-4), because the reclamations that would otherwise reach them walk the rows. (An
+        //    instance an RPC has just made is undone by that RPC instead, as above.)
         //  - The replacement query has two answers: 0 lets the replacement go on, and any
         //    other refuses that one replacement and changes nothing - the instance keeps its
         //    content, its worker and its row, and the upload has to be made again.
